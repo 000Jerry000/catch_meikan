@@ -37,6 +37,7 @@ MAX_CONSECUTIVE_FAILS = 5
 
 SELECTORS = {
     "name": "h1.profile-hero__name",
+    "avatar": ".profile-hero__photo img.avatar",
     "role_category": ".profile-hero__jobs .job-summary__category",
     "role_types": ".profile-hero__jobs .job-summary__type",
     "purposes": "a.filter-links__link[href*='purpose=']",
@@ -69,7 +70,7 @@ URL_RE = re.compile(r"https?://[^\s<>\"'、。）)]+")
 TOTAL_RE = re.compile(r"([\d,]+)\s*名のフリーランス")
 PROFILE_HREF_RE = re.compile(r"^/freelance/(\d+)/?$")
 
-CSV_FIELDS = ["id", "profile_url", "name", "role", "area", "industries", "purposes", "company_website",
+CSV_FIELDS = ["id", "profile_url", "avatar_url", "name", "role", "area", "industries", "purposes", "company_website",
               *CHANNEL_COLUMNS.values(), "contact_status", "contacts_text", "scraped_at"]
 
 
@@ -193,7 +194,7 @@ def text_of(page, selector):
 
 
 def industries_of(page):
-    """得意業界 as 'category: type / type ; category: type'."""
+    """得意業界 as 'category: type / type | category: type'."""
     groups = []
     for e in page.locator(f"{SELECTORS['industries']} > p").element_handles():
         text = " ".join((e.text_content() or "").split())
@@ -201,7 +202,7 @@ def industries_of(page):
             groups.append([text, []])
         elif groups:
             groups[-1][1] += [x.strip() for x in text.split("｜") if x.strip()]
-    return " ; ".join(f"{c}: {' / '.join(ts)}" if ts else c for c, ts in groups)
+    return " | ".join(f"{c}: {' / '.join(ts)}" if ts else c for c, ts in groups)
 
 
 def reveal_contacts(page):
@@ -236,6 +237,8 @@ def extract_profile(page, pid, purposes=()):
     category = text_of(page, SELECTORS["role_category"])
     types = [t.strip() for t in page.locator(SELECTORS["role_types"]).all_inner_texts() if t.strip()]
     role = f"{category}: {' / '.join(types)}" if category and types else category or " / ".join(types)
+
+    avatar = page.locator(SELECTORS["avatar"]).first
 
     reveal_contacts(page)
     rows = page.eval_on_selector_all(
@@ -279,13 +282,14 @@ def extract_profile(page, pid, purposes=()):
     return {
         "id": pid,
         "profile_url": f"{BASE}/freelance/{pid}",
+        "avatar_url": avatar.evaluate("img => img.src") if avatar.count() else "",
         "name": " ".join(text_of(page, SELECTORS["name"]).split()),
         "role": " ".join(role.split()),
         "area": " ".join(text_of(page, SELECTORS["area"]).split()),
         "industries": industries_of(page),
-        "purposes": " ; ".join(purposes),
-        "company_website": " ; ".join(sites.values()),
-        **{column: " ; ".join(dict.fromkeys(v)) for column, v in contacts.items()},
+        "purposes": " | ".join(purposes),
+        "company_website": " | ".join(sites.values()),
+        **{column: " | ".join(dict.fromkeys(v)) for column, v in contacts.items()},
         "contact_status": status,
         "contacts_text": " | ".join(f"{r['label']}: {' '.join(r['value'].split())}" for r in rows),
         "scraped_at": datetime.now().isoformat(timespec="seconds"),
@@ -367,7 +371,7 @@ def scrape_profiles(page, ids, listings, limit=None, csv_file=CSV_FILE):
     new_file = not csv_file.exists()
     fails, failed = 0, []
     with csv_file.open("a", newline="", encoding="utf-8-sig" if new_file else "utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+        w = csv.DictWriter(f, fieldnames=CSV_FIELDS, quoting=csv.QUOTE_ALL)
         if new_file:
             w.writeheader()
         for k, pid in enumerate(todo, 1):

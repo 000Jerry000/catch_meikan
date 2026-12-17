@@ -63,6 +63,7 @@ The full run:
 | Column | Content |
 |---|---|
 | `id`, `profile_url`, `name`, `role` | the person |
+| `avatar_url` | link to the profile photo; empty if the person has none |
 | `area` | 活動エリア |
 | `industries` | 得意業界, as `category: type / type`, e.g. `IT・メディア: IT / 広告` |
 | `purposes` | every 目的で探す item they are listed under |
@@ -72,4 +73,4 @@ The full run:
 | `contacts_text` | all contact rows as plain text |
 | `scraped_at` | when the row was saved |
 
-Several values in one field are separated by ` ; `.
+Several values in one field are separated by ` | `.

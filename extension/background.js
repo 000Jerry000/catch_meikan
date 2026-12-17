@@ -161,7 +161,7 @@ async function exportProfiles(ids, listings, prefix) {
       const { row, missing } = await read(url, "profile");
       fails = 0;
       if (missing) { await log(`${id}: no longer exists, skipped`); continue; }
-      const purposes = Object.keys(listings).filter((l) => l !== ALL && listings[l].includes(id)).join(" ; ");
+      const purposes = Object.keys(listings).filter((l) => l !== ALL && listings[l].includes(id)).join(" | ");
       await local.set({ [prefix + id]: { id, profile_url: url, ...row, purposes, scraped_at: localTime() } });
       saved++;
       await log(`${id}: ${row.name || "?"} (contacts: ${row.contact_status})`);

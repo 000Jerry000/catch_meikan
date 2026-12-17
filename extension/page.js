@@ -17,7 +17,7 @@
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
   const clean = (s) => (s ?? "").split(/\s+/).filter(Boolean).join(" ");
-  const join = (list) => [...new Set(list)].join(" ; ");
+  const join = (list) => [...new Set(list)].join(" | ");
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const stop = (message) => Object.assign(new Error(message), { stop: true });
   const refused = (status) => [401, 403, 429].includes(status);
@@ -75,7 +75,7 @@
       if (p.classList.contains("industry-groups__category")) groups.push([text, []]);
       else groups.at(-1)?.[1].push(...text.split("｜").map((x) => x.trim()).filter(Boolean));
     }
-    return groups.map(([c, types]) => (types.length ? `${c}: ${types.join(" / ")}` : c)).join(" ; ");
+    return groups.map(([c, types]) => (types.length ? `${c}: ${types.join(" / ")}` : c)).join(" | ");
   }
 
   function isCompanySite(href) {
@@ -119,11 +119,12 @@
 
     return {
       row: {
+        avatar_url: $(".profile-hero__photo img.avatar")?.src ?? "",
         name: clean($("h1.profile-hero__name")?.textContent),
         role: category && types.length ? `${category}: ${types.join(" / ")}` : category || types.join(" / "),
         area: clean($(".fact__value", area ?? document.createElement("i"))?.textContent),
         industries: industries(),
-        company_website: [...sites.values()].join(" ; "),
+        company_website: [...sites.values()].join(" | "),
         ...Object.fromEntries(Object.entries(contacts).map(([c, v]) => [c, join(v)])),
         contact_status: status,
         contacts_text: rows.map((r) => `${r.label}: ${r.value}`).join(" | "),
