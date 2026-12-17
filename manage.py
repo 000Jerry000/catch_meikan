@@ -5,10 +5,18 @@
   python manage.py import freelancers.csv    load profiles gathered earlier
   python manage.py serve                     start the app on http://127.0.0.1:8000
   python manage.py set-password EMAIL        give someone a new password
+
+With --cloud, a command uses the cloud database instead of the one on this computer. Its address is read
+from the file .env.cloud, which holds one line: DATABASE_URL=postgresql://...
+
+  python manage.py --cloud create-admin
+  python manage.py --cloud import freelancers.csv
+  python manage.py --cloud worker            run the gathering jobs started on the website
 """
 
 import argparse
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -50,6 +58,28 @@ def import_file(args):
     print(f"{saved} profiles imported, {skipped} skipped (newer data already there).")
 
 
+def work(args):
+    from webapp import worker
+    if not args.cloud:
+        sys.exit("The worker is only for the app in the cloud: python manage.py --cloud worker")
+    worker.work()
+
+
+def use_cloud():
+    """Read DATABASE_URL from .env.cloud. The direct address is better for long jobs, if it is there."""
+    file = db.ROOT / ".env.cloud"
+    if not file.exists():
+        sys.exit(f"Create the file {file} with one line: DATABASE_URL=postgresql://...")
+    values = {}
+    for line in file.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.strip().removeprefix("export ").partition("=")
+        values[key.strip()] = value.strip().strip("'\"")
+    url = values.get("DATABASE_URL_UNPOOLED") or values.get("DATABASE_URL", "")
+    if not url.startswith(("postgres://", "postgresql://")):
+        sys.exit(".env.cloud has no line like DATABASE_URL=postgresql://...")
+    os.environ["DATABASE_URL"] = url
+
+
 def serve(args):
     from waitress import serve as run
     if not db.connect().execute("SELECT 1 FROM users WHERE is_admin = 1").fetchone():
@@ -60,6 +90,7 @@ def serve(args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--cloud", action="store_true", help="use the cloud database")
     sub = ap.add_subparsers(dest="command")
     sub.add_parser("create-admin").set_defaults(run=create_admin)
     p = sub.add_parser("import")
@@ -70,6 +101,7 @@ def main():
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--https", action="store_true", help="use this behind an HTTPS reverse proxy")
     p.set_defaults(run=serve)
+    sub.add_parser("worker").set_defaults(run=work)
     p = sub.add_parser("set-password")
     p.add_argument("email")
     p.set_defaults(run=set_password)
@@ -77,8 +109,12 @@ def main():
     if not args.command:
         ap.print_help()
         return
-    db.init()
+    if args.cloud:
+        if args.command == "serve":
+            sys.exit("The website in the cloud runs on Vercel. Leave out --cloud to run the app on this computer.")
+        use_cloud()
     try:
+        db.init()
         args.run(args)
     except (KeyboardInterrupt, EOFError):
         print()

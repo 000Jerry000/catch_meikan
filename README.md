@@ -12,7 +12,7 @@ Set up once:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt && playwright install chromium
+pip install -r requirements-local.txt && playwright install chromium
 python manage.py create-admin              # asks for name, email and password
 python manage.py import freelancers.csv    # optional: load profiles gathered earlier
 ```
@@ -35,7 +35,40 @@ Start it with `python manage.py serve`, then open http://127.0.0.1:8000. Ctrl+C 
 - Everything is stored in `data/` (not in git). Back up that folder, and keep it private.
 - `python manage.py serve --host 0.0.0.0` lets other computers on your network connect. Never expose
   that to the internet directly: put it behind an HTTPS reverse proxy such as Caddy and add `--https`.
-- Tests: `python -m unittest discover tests`
+- Tests: `python -m unittest discover tests`, also on Postgres with `TEST_DATABASE_URL` set to an empty database
+
+## Putting the web app online with Vercel
+
+Vercel runs the website. It cannot run the gathering, which needs a browser and hours of time, so that
+stays on your computer:
+
+| Part | Where |
+|---|---|
+| Website | Vercel (`app.py`, `vercel.json`) |
+| Accounts and profiles | a Neon Postgres database, created from the Vercel dashboard |
+| Gathering | your computer, with `python manage.py --cloud worker`; jobs are started on the website |
+
+1. **Push the code.** Vercel publishes the `main` branch: `git switch main && git merge meikan-exporter && git push`
+2. **Create the project.** Vercel dashboard > Add New > Project > import the GitHub repository. Keep the detected
+   settings. Add one environment variable, `SECRET_KEY`, with the output of
+   `python -c "import secrets; print(secrets.token_hex(32))"`. Press Deploy. The page shows an error until step 3 is done.
+3. **Create the database.** In the project: Storage > Create Database > Neon, region Washington, D.C. (US East), and
+   connect it to the project. This adds `DATABASE_URL`. Then Deployments > latest > Redeploy.
+4. **Connect your computer.** Create the file `.env.cloud` in this folder (git ignores it) with the database address:
+   `DATABASE_URL=postgresql://...`
+5. **Fill the database.**
+   ```bash
+   source .venv/bin/activate
+   pip install -r requirements-local.txt
+   python manage.py --cloud create-admin
+   python manage.py --cloud import freelancers.csv
+   ```
+6. **Gather** when you want to: run `python manage.py --cloud worker`, then start a job on the Data gathering page.
+
+- Stop the worker when you are not gathering. While it runs, the database cannot go to sleep, which uses up the free plan.
+- `vercel.json` sets the region to `iad1` (Washington, D.C.). Keep the website and the database in the same region.
+- `SECRET_KEY` and `.env.cloud` are secrets. Changing `SECRET_KEY` logs everybody out.
+- A later `git push` to `main` updates the website. Preview deployments use the same database if it is connected to them.
 
 ## Gathering without the web app
 
@@ -70,7 +103,7 @@ Use:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements-local.txt
 .venv/bin/playwright install chromium
 ```
 

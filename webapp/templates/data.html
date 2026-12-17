@@ -11,6 +11,13 @@
   <div><dt>Newest data</dt><dd>{{ when(stats.latest) }}</dd></div>
 </dl>
 
+{% if in_cloud %}
+<section class="card gathering-computer">
+  <h2>Gathering computer</h2>
+  <p>{% if connected %}<span class="state ok">Connected</span> Ready to gather.{% else %}<span class="state bad">Not connected</span> Jobs wait until it is. On the computer with the project folder, run:{% endif %}</p>
+  {% if not connected %}<pre>python manage.py --cloud worker</pre>{% endif %}
+</section>
+{% endif %}
 {% if job %}
 <section class="card job" id="job" data-status="{{ url_for('admin.status', job=job.id) }}">
   <div class="job-head">
@@ -31,7 +38,7 @@
       <p>{% if session_state == 'ok' %}<span class="state ok">Logged in</span> Last checked {{ when(session_checked) }}.
          {% elif session_state == 'expired' %}<span class="state bad">Expired</span> Log in again before gathering.
          {% else %}<span class="state">Not checked yet</span> It is checked when you start gathering.{% endif %}</p>
-      <p class="quiet-text">Opens a Chrome window on the computer that runs this server. Log in there by hand; the window closes by itself. Your Meikan password is never stored here.</p>
+      <p class="quiet-text">Opens a Chrome window on the {{ 'gathering computer' if in_cloud else 'computer that runs this server' }}. Log in there by hand; the window closes by itself. Your Meikan password is never stored here.</p>
     </div>
     <form method="post" action="{{ url_for('admin.start') }}">{{ start('login') }}<button>Log in to Meikan</button></form>
   </div>

@@ -7,3 +7,5 @@ freelancers*.csv
 __pycache__/
 freelancers*.xlsx
 data/
+.env*
+.vercel/

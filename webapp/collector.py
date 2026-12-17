@@ -1,7 +1,7 @@
 """Runs one data-gathering job: python -m webapp.collector JOB_ID
 
-Started by the Data page. It reads pages with the functions in scraper.py, saves profiles to the
-database, reports progress in the jobs table, and stops when asked to or when the server goes away.
+Started by the Data page, or by `manage.py worker` when the app is in the cloud. It reads pages with the functions in scraper.py, saves profiles to the
+database, reports progress in the jobs table, and stops when asked to or when the program that started it goes away.
 """
 
 import os
@@ -18,6 +18,10 @@ from . import db as store
 
 RETRY_WAIT = 15
 LOGIN_WAIT = 10 * 60
+RECONNECT = (1, 3, 8, 15, 30)       # pauses when the cloud database cannot be reached
+
+
+CLOSED = "Stopped because the program that runs the gathering was closed."
 
 
 class Stopped(Exception):
@@ -26,10 +30,10 @@ class Stopped(Exception):
 
 class Collector:
     def __init__(self, job_id):
-        self.db = store.connect()
+        self.db = store.connect(RECONNECT)
         self.id = job_id
         self.job = self.db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
-        self.server = os.getppid()
+        self.parent = os.getppid()
 
     # ------------------------------------------------------------ reporting
 
@@ -50,7 +54,7 @@ class Collector:
         store.set_setting(self.db, "meikan_login_at", store.now())
 
     def heartbeat(self):
-        db = store.connect()
+        db = store.connect(RECONNECT)
         while True:
             db.execute("UPDATE jobs SET heartbeat_at = ? WHERE id = ?", (store.now(), self.id))
             time.sleep(5)
@@ -65,12 +69,12 @@ class Collector:
                 raise Stopped("Stopped by the administrator.")
             if not job["active"]:
                 raise Stopped("Interrupted, for example because the computer was asleep.")
-            if os.getppid() != self.server:
-                raise Stopped("Stopped because the server was closed.")
+            if os.getppid() != self.parent:
+                raise Stopped(CLOSED)
             left = end - time.monotonic()
             if left <= 0:
                 return
-            time.sleep(min(0.5, left))
+            time.sleep(min(1, left))
 
     def open(self, page, url):
         """Returns False if the page does not exist."""
@@ -103,7 +107,7 @@ class Collector:
         except (Stopped, scraper.StopRun) as e:
             message = str(e)
         except KeyboardInterrupt:
-            message = "Stopped because the server was closed."
+            message = CLOSED
         except Exception as e:
             message = self.explain(e)
         self.log(message)
@@ -116,12 +120,12 @@ class Collector:
         if self.job["mode"] == "login" and "has been closed" in str(error):
             return "The login window was closed before the login was finished."
         if "XServer" in str(error) or "DISPLAY" in str(error):
-            return "The login window needs a screen, and the server has none."
+            return "The login window needs a screen, and this computer has none."
         print(type(error).__name__, error, file=sys.stderr, flush=True)
         return f"Unexpected error: {first_line}"
 
     def login(self, page):
-        self.phase("Log in to Meikan in the Chrome window that just opened on the server computer")
+        self.phase("Log in to Meikan in the Chrome window that just opened on the gathering computer")
         scraper.goto(page, f"{scraper.BASE}/login")
         deadline = time.monotonic() + LOGIN_WAIT
         while time.monotonic() < deadline:
@@ -180,8 +184,8 @@ class Collector:
             raise Stopped("The list of people was empty. The site's layout may have changed.")
         if len(ids) == total:       # only trust a complete list to say who has left
             gone = [r["id"] for r in self.db.execute("SELECT id FROM profiles WHERE on_site = 1") if r["id"] not in ids]
-            self.db.executemany("UPDATE profiles SET on_site = 0 WHERE id = ?", [(i,) for i in gone])
-            self.db.executemany("UPDATE profiles SET on_site = 1 WHERE id = ? AND on_site = 0", [(i,) for i in ids])
+            store.set_on_site(self.db, gone, 0)
+            store.set_on_site(self.db, ids, 1)
             if gone:
                 self.log(f"No longer on Meikan, now hidden: {len(gone)}")
         return ids
@@ -201,13 +205,13 @@ class Collector:
             self.phase("Reading profiles", done=k, total=len(todo))
             try:
                 if not self.open(page, f"{scraper.BASE}/freelance/{pid}"):
-                    self.db.execute("UPDATE profiles SET on_site = 0 WHERE id = ?", (pid,))
+                    store.set_on_site(self.db, [pid], 0)
                     self.log(f"{pid}: not on Meikan")
                     continue
                 row = scraper.extract_profile(page, pid, self.services_of(page))
                 if not row["name"]:
                     raise RuntimeError("no name on the page")
-                store.save_profile(self.db, row)
+                store.save_profiles(self.db, [row])
                 saved, fails = saved + 1, 0
                 self.update(saved=saved)
                 self.log(f"{pid}: {row['name']}")

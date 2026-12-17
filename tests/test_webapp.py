@@ -1,4 +1,7 @@
-"""Run with: python -m unittest discover tests"""
+"""Run with: python -m unittest discover tests
+
+Set TEST_DATABASE_URL to an empty Postgres database to run the same tests there. It is wiped every time.
+"""
 
 import io
 import os
@@ -7,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from webapp import admin, auth, create_app, db, directory
+from webapp import admin, auth, create_app, db, directory, worker
 
 PASSWORD = "correct horse battery"
 
@@ -22,12 +25,17 @@ class WebTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        patch = mock.patch.dict(os.environ, MEIKAN_DATA=folder.name)
+        self.cloud = os.environ.get("TEST_DATABASE_URL", "")
+        patch = mock.patch.dict(os.environ, MEIKAN_DATA=folder.name, DATABASE_URL=self.cloud)
         patch.start()
         self.addCleanup(patch.stop)
-        self.app = create_app()
         self.db = db.connect()
         self.addCleanup(self.db.close)
+        if self.cloud:
+            self.db.execute("DROP SCHEMA public CASCADE")
+            self.db.execute("CREATE SCHEMA public")
+        db.init()
+        self.app = create_app()
         auth.create_user(self.db, "Admin", "admin@example.com", PASSWORD, is_admin=True)
         launch = mock.patch.object(admin, "launch")
         self.launch = launch.start()
@@ -127,7 +135,7 @@ class Directory(WebTest):
                     person(2, role="エンジニア: プログラマー", area="大阪府", purposes="翻訳", phone="090-1111-2222"),
                     person(3, role="デザイナー: Webデザイナー", purposes="SEO対策", email="three@example.com", phone="0312345678"),
                     person(4, role="セールス", area="北海道", contact_status="not published")):
-            db.save_profile(self.db, row)
+            db.save_profiles(self.db, [row])
         self.client = self.member()
 
     def found(self, query):
@@ -144,7 +152,7 @@ class Directory(WebTest):
             self.assertEqual(self.found(query), expected, query)
 
     def test_counts_show_what_a_choice_would_give(self):
-        people = directory.load_people(self.db, 1)
+        people = directory.load_people(self.db)
         _, counts = directory.search(people, directory.Filters(self.args("area=東京都")))
         self.assertEqual(counts["role"], {"エンジニア": 1, "エンジニア: PMO": 1, "デザイナー": 1, "デザイナー: Webデザイナー": 1})
         self.assertEqual(counts["area"], {"東京都": 2, "大阪府": 1, "北海道": 1})
@@ -162,7 +170,7 @@ class Directory(WebTest):
         self.assertEqual(self.found("saved=1"), [])
 
     def test_profile_text_cannot_inject_code(self):
-        db.save_profile(self.db, person(9, name="<script>x</script>", line="javascript:alert(1)", company_website="javascript:alert(2)"))
+        db.save_profiles(self.db, [person(9, name="<script>x</script>", line="javascript:alert(1)", company_website="javascript:alert(2)")])
         page = self.client.get("/").get_data(as_text=True)
         self.assertNotIn("<script>x", page)
         self.assertNotIn('href="javascript', page)
@@ -170,8 +178,8 @@ class Directory(WebTest):
 
 class Data(WebTest):
     def test_import_and_export(self):
-        db.save_profile(self.db, person(1, avatar_url="https://freelance-meikan.com/a.jpg"))
-        db.save_profile(self.db, person(2, name="Newer", scraped_at="2027-01-01T00:00:00"))
+        db.save_profiles(self.db, [person(1, avatar_url="https://freelance-meikan.com/a.jpg")])
+        db.save_profiles(self.db, [person(2, name="Newer", scraped_at="2027-01-01T00:00:00")])
         rows = [person(1, name="=Renamed", industries="金融: 銀行 ; サービス: 人材", youtube="https://www.instagram.com/someone/"),
                 person(2, name="Older"), person(3, chatwork="https://example.co.jp/")]
         out = io.StringIO()
@@ -196,16 +204,29 @@ class Data(WebTest):
         boss, _ = self.login("admin@example.com")
         self.post(boss, "/admin/data/start", mode="ids", ids="176, https://freelance-meikan.com/freelance/1143 4815、5 x77")
         self.post(boss, "/admin/data/start", mode="all")
-        self.assertEqual(self.launch.call_count, 1)
+        self.assertEqual(self.launch.call_count, 0 if self.cloud else 1)
         self.assertEqual(self.db.execute("SELECT mode, ids FROM jobs").fetchall()[0][1], "176 1143 4815 5")
+
+    @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "only with a cloud database")
+    def test_cloud_jobs_wait_for_the_worker(self):
+        boss, _ = self.login("admin@example.com")
+        self.post(boss, "/admin/data/start", mode="new")
+        self.assertIn("Not connected", boss.get("/admin/data").get_data(as_text=True))
+        self.post(boss, "/admin/data/stop")
+        self.assertIsNone(worker.next_job())
+        self.post(boss, "/admin/data/start", mode="new")
+        job = self.db.execute("SELECT state FROM jobs WHERE id = ?", (worker.next_job(),)).fetchone()
+        self.assertEqual(job["state"], "running")
+        self.assertIsNone(worker.next_job())
+        self.assertIn("Connected", boss.get("/admin/data").get_data(as_text=True))
 
     def test_dead_job_is_closed(self):
         boss, _ = self.login("admin@example.com")
         self.post(boss, "/admin/data/start", mode="new")
-        self.db.execute("UPDATE jobs SET heartbeat_at = '2020-01-01T00:00:00'")
+        self.db.execute("UPDATE jobs SET state = 'running', heartbeat_at = '2020-01-01T00:00:00'")
         self.assertIn("ended unexpectedly", boss.get("/admin/data").get_data(as_text=True))
         self.post(boss, "/admin/data/start", mode="new")
-        self.assertEqual(self.launch.call_count, 2)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0], 2)
 
 
 if __name__ == "__main__":

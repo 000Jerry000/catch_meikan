@@ -6,6 +6,7 @@ from urllib.parse import unquote, urlencode
 
 from flask import Blueprint, abort, g, jsonify, redirect, render_template, request, url_for
 
+from . import db as store
 from .db import CONTACTS
 
 bp = Blueprint("directory", __name__)
@@ -76,24 +77,39 @@ def contact_links(row):
     return out
 
 
-def load_people(db, user_id):
-    people = []
-    for row in db.execute("SELECT p.*, s.user_id IS NOT NULL AS saved FROM profiles p "
-                          "LEFT JOIN saved s ON s.profile_id = p.id AND s.user_id = ? WHERE p.on_site = 1", (user_id,)):
-        p = dict(row)
-        p["jobs"], p["fields"], p["services"] = tree_of(p["role"]), tree_of(p["industries"]), split(p["purposes"])
-        p["keys"] = {
-            "role": tree_keys(p["jobs"]), "industry": tree_keys(p["fields"]), "service": set(p["services"]),
-            "area": {p["area"]} if p["area"] else set(), "has": {c for c in CONTACT_LABELS if p[c]},
-        }
-        people.append(p)
-    return people
+cache = (None, [])      # (version, people): shared by all requests, so never change these people
+
+
+def load_people(db):
+    """Everyone on Meikan. Read from the database again only after a change."""
+    global cache
+    version = (store.cloud_url() or str(store.data_dir()), store.get_setting(db, "profiles_version"))
+    if cache[0] != version:
+        cache = (version, [prepare(dict(r)) for r in db.execute("SELECT * FROM profiles WHERE on_site = 1")])
+    return cache[1]
+
+
+def saved_ids(db, user_id):
+    return {r["profile_id"] for r in db.execute("SELECT profile_id FROM saved WHERE user_id = ?", (user_id,))}
+
+
+def prepare(p):
+    """Adds what the page and the filters need to one profile."""
+    p["jobs"], p["fields"], p["services"] = tree_of(p["role"]), tree_of(p["industries"]), split(p["purposes"])
+    p["keys"] = {
+        "role": tree_keys(p["jobs"]), "industry": tree_keys(p["fields"]), "service": set(p["services"]),
+        "area": {p["area"]} if p["area"] else set(), "has": {c for c in CONTACT_LABELS if p[c]},
+    }
+    p["contacts"] = contact_links(p)
+    p["text"] = plain(" ".join(p[c] for c in ("name", "role", "area", "industries", "purposes", "company_website", *CONTACTS)))
+    return p
 
 
 # ---------------------------------------------------------------- filtering
 
 class Filters:
-    def __init__(self, args):
+    def __init__(self, args, saved_people=()):
+        self.saved_people = saved_people
         self.q = args.get("q", "").strip()[:200]
         self.saved = args.get("saved") == "1"
         self.sort = args.get("sort") if args.get("sort") in SORTS else "newest"
@@ -112,12 +128,9 @@ class Filters:
         return wanted <= person["keys"][group] if group == "has" else bool(wanted & person["keys"][group])
 
     def fits_basics(self, person):
-        if self.saved and not person["saved"]:
+        if self.saved and person["id"] not in self.saved_people:
             return False
-        if not self.terms:
-            return True
-        text = plain(" ".join(person[c] for c in ("name", "role", "area", "industries", "purposes", "company_website", *CONTACTS)))
-        return all(t in text for t in self.terms)
+        return all(t in person["text"] for t in self.terms)
 
     def url(self, page=1, without=None):
         """Link to this page with the same filters, optionally without one (group, value)."""
@@ -178,18 +191,17 @@ def choices(people, counts):
 
 @bp.get("/")
 def index():
-    filters = Filters(request.args)
-    people = load_people(g.db, g.user["id"])
+    saved = saved_ids(g.db, g.user["id"])
+    filters = Filters(request.args, saved)
+    people = load_people(g.db)
     matches, counts = search(people, filters)
     pages = max(1, -(-len(matches) // PER_PAGE))
     page = min(max(1, request.args.get("page", 1, type=int)), pages)
     shown = matches[(page - 1) * PER_PAGE:page * PER_PAGE]
-    for p in shown:
-        p["contacts"] = contact_links(p)
     return render_template(
         "directory.html", filters=filters, groups=GROUPS, choices=choices(people, counts), sorts=SORTS,
         people=shown, found=len(matches), everyone=len(people), page=page, pages=pages,
-        first=(page - 1) * PER_PAGE + 1, saved_total=sum(p["saved"] for p in people))
+        first=(page - 1) * PER_PAGE + 1, saved=saved, saved_total=sum(p["id"] in saved for p in people))
 
 
 @bp.post("/saved/<int:profile_id>")
@@ -199,7 +211,7 @@ def toggle_saved(profile_id):
     key = (g.user["id"], profile_id)
     removed = g.db.execute("DELETE FROM saved WHERE user_id = ? AND profile_id = ?", key).rowcount
     if not removed:
-        g.db.execute("INSERT OR IGNORE INTO saved VALUES (?, ?)", key)
+        g.db.execute("INSERT INTO saved (user_id, profile_id) VALUES (?, ?) ON CONFLICT DO NOTHING", key)
     if request.headers.get("X-CSRF-Token"):
         total = g.db.execute("SELECT COUNT(*) FROM saved JOIN profiles p ON p.id = profile_id AND p.on_site = 1 "
                              "WHERE user_id = ?", key[:1]).fetchone()[0]

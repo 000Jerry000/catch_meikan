@@ -72,7 +72,7 @@
             {% endfor %}
           </dl>
           {% else %}<p class="contacts quiet-text">No contact details published</p>{% endif %}
-          <button class="star" form="save-{{ p.id }}" aria-pressed="{{ 'true' if p.saved else 'false' }}" aria-label="Save {{ p.name }}" title="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
+          <button class="star" form="save-{{ p.id }}" aria-pressed="{{ 'true' if p.id in saved else 'false' }}" aria-label="Save {{ p.name }}" title="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
         </li>
         {% endfor %}
       </ol>

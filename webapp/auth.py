@@ -57,7 +57,8 @@ def too_many(key, limit, seconds):
 
 
 def count_attempt(*keys):
-    g.db.executemany("INSERT INTO attempts VALUES (?, ?)", [(k, time.time()) for k in keys])
+    for key in keys:
+        g.db.execute("INSERT INTO attempts (key, at) VALUES (?, ?)", (key, time.time()))
 
 
 # ---------------------------------------------------------------- accounts
@@ -82,16 +83,16 @@ def create_user(db, name, email, password, is_admin=False):
     """Returns False if the email is already registered."""
     status = "active" if is_admin else "pending"
     added = db.execute(
-        "INSERT OR IGNORE INTO users (email, name, password_hash, is_admin, status, created_at, approved_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (email, name.strip(), generate_password_hash(password), int(is_admin), status, now(), now() if is_admin else None))
+        "INSERT INTO users (email, name, password_hash, is_admin, status, created_at, approved_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (email) DO NOTHING",
+        (email.lower(), name.strip(), generate_password_hash(password), int(is_admin), status, now(), now() if is_admin else None))
     return added.rowcount == 1
 
 
 def set_password(db, email, password):
     """Also ends every session of that user."""
     changed = db.execute("UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE email = ?",
-                         (generate_password_hash(password), email))
+                         (generate_password_hash(password), email.lower()))
     return changed.rowcount == 1
 
 
@@ -104,8 +105,8 @@ def login():
     if request.method == "GET":
         return render_template("login.html", email="")
 
-    email, password = request.form.get("email", "").strip(), request.form.get("password", "")[:200]
-    by_user, by_ip = f"login:{request.remote_addr}:{email.lower()}", f"login:{request.remote_addr}"
+    email, password = request.form.get("email", "").strip().lower(), request.form.get("password", "")[:200]
+    by_user, by_ip = f"login:{request.remote_addr}:{email}", f"login:{request.remote_addr}"
     if too_many(by_user, 5, 900) or too_many(by_ip, 30, 900):
         flash("Too many failed attempts. Wait 15 minutes and try again.", "error")
         return render_template("login.html", email=email), 429

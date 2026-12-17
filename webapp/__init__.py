@@ -9,6 +9,8 @@ from . import admin, auth, db, directory
 
 
 def secret_key():
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
     path = db.data_dir() / "secret_key"
     if not path.exists():
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
@@ -17,8 +19,10 @@ def secret_key():
 
 
 def create_app(https=False):
-    db.init()
-    app = Flask(__name__)
+    if not db.cloud_url():          # the cloud database is prepared once, by manage.py --cloud
+        db.init()
+    # On Vercel, files in public/ are served without starting the app.
+    app = Flask(__name__, static_folder=db.ROOT / "public" / "static", static_url_path="/static")
     app.config.update(
         SECRET_KEY=secret_key(),
         SESSION_COOKIE_NAME="directory_session",

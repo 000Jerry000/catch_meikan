@@ -24,6 +24,8 @@ from urllib.parse import urljoin, urlparse
 
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
+from profile_fields import CHANNEL_COLUMNS, CSV_FIELDS, is_company_site
+
 BASE = "https://freelance-meikan.com"
 HERE = Path(__file__).resolve().parent
 PROFILE_DIR = HERE / "browser_profile"   # persistent Chrome profile (keeps your login)
@@ -49,29 +51,12 @@ SELECTORS = {
     "reveal": "#contacts-body [data-contacts-reveal]:not([hidden])",   # not the 所在地 button in 会社情報
 }
 
-SITE_HOSTS = {"freelance-meikan.com", "www.freelance-meikan.com"}
 ALL = "(all freelancers)"     # the unfiltered list, for people listed under no purpose
-CHANNEL_COLUMNS = {            # contact type on the site -> CSV column
-    "email": "email", "phone": "phone", "line": "line", "chatwork": "chatwork", "twitter": "x",
-    "facebook": "facebook", "instagram": "instagram", "youtube": "youtube", "tiktok": "tiktok",
-}
-SNS_HOSTS = (
-    "twitter.com", "x.com", "instagram.com", "facebook.com", "fb.com", "linkedin.com",
-    "youtube.com", "youtu.be", "tiktok.com", "note.com", "lin.ee", "line.me", "threads.net",
-    "github.com", "qiita.com", "zenn.dev",
-)
-NON_SITE_HOSTS = (  # external links that are never a "company website"
-    "google.com", "googleapis.com", "gstatic.com", "googletagmanager.com", "doubleclick.net",
-    "apple.com", "play.google.com", "wa.me",
-)
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 URL_RE = re.compile(r"https?://[^\s<>\"'、。）)]+")
 TOTAL_RE = re.compile(r"([\d,]+)\s*名のフリーランス")
 PROFILE_HREF_RE = re.compile(r"^/freelance/(\d+)/?$")
-
-CSV_FIELDS = ["id", "profile_url", "avatar_url", "name", "role", "area", "industries", "purposes", "company_website",
-              *CHANNEL_COLUMNS.values(), "contact_status", "contacts_text", "scraped_at"]
 
 
 class StopRun(Exception):
@@ -123,16 +108,6 @@ def check_page(resp, page):
         raise RuntimeError(f"HTTP {resp.status}")
     if looks_logged_out(page):
         raise StopRun("Logged out. Run `python scraper.py login`, then `run` again.")
-
-
-def host_of(href):
-    h = urlparse(href).netloc.lower()
-    return h[4:] if h.startswith("www.") else h
-
-
-def is_company_site(href):
-    h = host_of(href)
-    return bool(h) and not any(h == s or h.endswith("." + s) for s in (*SITE_HOSTS, *SNS_HOSTS, *NON_SITE_HOSTS))
 
 
 # ---------------------------------------------------------------- ID collection
