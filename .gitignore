@@ -1,0 +1,7 @@
+.venv/
+browser_profile/
+recon/
+ids.txt
+listings.json
+freelancers*.csv
+__pycache__/
