@@ -399,7 +399,7 @@ def scrape_profiles(page, ids, listings, limit=None, csv_file=CSV_FILE):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("login", help="open a browser and log in by hand")
     sub.add_parser("recon", help="save sample listing/profile HTML to ./recon")
     r = sub.add_parser("run", help="scrape all profiles into freelancers.csv")
@@ -408,6 +408,9 @@ def main():
     r.add_argument("--refresh-ids", action="store_true", help="read all the lists again from the site")
     r.add_argument("--ids", type=int, nargs="+", help="quick test: only these profile ids, saved to freelancers_test.csv")
     args = ap.parse_args()
+    if not args.cmd:
+        ap.print_help()
+        return
     command = {"login": cmd_login, "recon": cmd_recon, "run": cmd_run}[args.cmd]
     try:
         command(args)
