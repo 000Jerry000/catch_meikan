@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="csrf" content="{{ csrf_token() }}">
+<title>{% block title %}{% endblock %} · Freelancer Directory</title>
+<link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% if user %}
+<header class="top">
+  <a class="brand" href="{{ url_for('directory.index') }}">Freelancer Directory</a>
+  <nav aria-label="Main">
+    {% macro tab(endpoint, text, badge=0) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ text }}{% if badge %} <span class="badge" title="{{ badge }} waiting for approval">{{ badge }}</span>{% endif %}</a>{% endmacro %}
+    {{ tab('directory.index', 'People') }}
+    {% if user.is_admin %}
+    {{ tab('admin.users', 'Users', pending_users) }}
+    {{ tab('admin.data', 'Data gathering') }}
+    {% endif %}
+  </nav>
+  <form class="me" method="post" action="{{ url_for('auth.logout') }}">
+    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+    <span>{{ user.name }}</span>
+    <button class="quiet">Log out</button>
+  </form>
+</header>
+{% endif %}
+<main>
+{% for kind, text in get_flashed_messages(with_categories=true) %}
+<p class="notice {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ text }}</p>
+{% endfor %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

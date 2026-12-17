@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% macro act(u, action, text, kind='', confirm='') %}
+<form method="post" action="{{ url_for('admin.change_user', user_id=u.id, action=action) }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf_token() }}"><button class="{{ kind }}" aria-label="{{ text }} {{ u.name }}">{{ text }}</button>
+</form>
+{% endmacro %}
+{% macro when(value) %}{{ value[:16]|replace('T', ' ') if value else 'Never' }}{% endmacro %}
+{% block content %}
+<h1>Users</h1>
+<section>
+  <h2>Waiting for approval</h2>
+  {% if pending %}
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Email</th><th>Requested</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>
+    {% for u in pending %}
+    <tr><td>{{ u.name }}</td><td>{{ u.email }}</td><td>{{ when(u.created_at) }}</td>
+      <td class="actions">{{ act(u, 'approve', 'Approve', 'primary') }}{{ act(u, 'decline', 'Decline', '', 'Decline the request from ' ~ u.name ~ ' (' ~ u.email ~ ')?') }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="empty">No requests right now. New people can ask for access at <a href="{{ url_for('auth.register') }}">{{ url_for('auth.register', _external=true) }}</a> when they are logged out.</p>
+  {% endif %}
+</section>
+<section>
+  <h2>Accounts</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Last login</th><th><span class="sr">Actions</span></th></tr></thead>
+    <tbody>
+    {% for u in members %}
+    <tr><td>{{ u.name }}{% if u.id == user.id %} (you){% endif %}</td><td>{{ u.email }}</td>
+      <td>{% if u.is_admin %}<span class="state admin">Administrator</span>{% elif u.status == 'active' %}<span class="state ok">Approved</span>{% else %}<span class="state bad">Suspended</span>{% endif %}</td>
+      <td>{{ when(u.last_login_at) }}</td>
+      <td class="actions">{% if not u.is_admin %}
+        {% if u.status == 'active' %}{{ act(u, 'suspend', 'Suspend') }}{% else %}{{ act(u, 'restore', 'Restore') }}{% endif %}
+        {{ act(u, 'delete', 'Delete', 'danger', 'Delete the account of ' ~ u.name ~ ' (' ~ u.email ~ ')? Their saved people are deleted too.') }}
+      {% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endblock %}

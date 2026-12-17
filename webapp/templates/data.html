@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Data gathering{% endblock %}
+{% macro start(mode) %}<input type="hidden" name="csrf" value="{{ csrf_token() }}"><input type="hidden" name="mode" value="{{ mode }}">{% endmacro %}
+{% macro when(value) %}{{ value[:16]|replace('T', ' ') if value else 'never' }}{% endmacro %}
+{% block content %}
+<h1>Data gathering</h1>
+<dl class="figures">
+  <div><dt>People in the directory</dt><dd>{{ '{:,}'.format(stats.people) }}</dd></div>
+  <div><dt>With an email</dt><dd>{{ '{:,}'.format(stats.email or 0) }}</dd></div>
+  <div><dt>Left Meikan, now hidden</dt><dd>{{ '{:,}'.format(stats.gone or 0) }}</dd></div>
+  <div><dt>Newest data</dt><dd>{{ when(stats.latest) }}</dd></div>
+</dl>
+
+{% if job %}
+<section class="card job" id="job" data-status="{{ url_for('admin.status', job=job.id) }}">
+  <div class="job-head">
+    <h2>{{ job.title }}</h2>
+    <form method="post" action="{{ url_for('admin.stop') }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button{% if job.stopping %} disabled{% endif %}>Stop</button></form>
+  </div>
+  <p data-phase role="status">{{ job.phase }}</p>
+  <progress value="{{ job.done }}" max="{{ job.total or 1 }}" aria-label="Progress"{% if not job.total %} hidden{% endif %}></progress>
+  <p data-numbers class="quiet-text">{% if job.total %}{{ job.done }} of {{ job.total }}{% endif %}</p>
+  <pre data-log tabindex="0" aria-label="Log">{{ job.log|join('\n') }}</pre>
+  <noscript><p>Reload this page to see progress.</p></noscript>
+</section>
+{% else %}
+<section class="card">
+  <div class="job-head">
+    <div>
+      <h2>Meikan login</h2>
+      <p>{% if session_state == 'ok' %}<span class="state ok">Logged in</span> Last checked {{ when(session_checked) }}.
+         {% elif session_state == 'expired' %}<span class="state bad">Expired</span> Log in again before gathering.
+         {% else %}<span class="state">Not checked yet</span> It is checked when you start gathering.{% endif %}</p>
+      <p class="quiet-text">Opens a Chrome window on the computer that runs this server. Log in there by hand; the window closes by itself. Your Meikan password is never stored here.</p>
+    </div>
+    <form method="post" action="{{ url_for('admin.start') }}">{{ start('login') }}<button>Log in to Meikan</button></form>
+  </div>
+</section>
+<section>
+  <h2>Gather profiles</h2>
+  <p>Each profile that is opened presses 連絡先を表示 (show contacts) once on Meikan. You can stop at any time and keep what was saved.</p>
+  <div class="options">
+    <form class="card" method="post" action="{{ url_for('admin.start') }}">{{ start('new') }}
+      <h3>New people</h3>
+      <p>Reads the list on Meikan, adds people who are not here yet, and hides those who have left.</p>
+      <button class="primary">Get new people</button>
+    </form>
+    <form class="card" method="post" action="{{ url_for('admin.start') }}">{{ start('ids') }}
+      <h3>Chosen people</h3>
+      <label>Profile numbers or links <textarea name="ids" rows="2" required placeholder="176, 1143"></textarea></label>
+      <button>Update chosen people</button>
+    </form>
+    <form class="card" method="post" action="{{ url_for('admin.start') }}" data-confirm="This opens every profile again and presses the contact button about {{ '{:,}'.format(stats.people) }} times. Start?">{{ start('all') }}
+      <h3>Everyone</h3>
+      <p>Opens every profile again to refresh all details.</p>
+      {% if unfinished %}<label class="choice"><input type="checkbox" name="continue" value="1" checked><span>Continue the update from {{ when(unfinished.since) }}</span></label>{% endif %}
+      <button>Update everyone</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section>
+  <h2>Files</h2>
+  <div class="options">
+    <form class="card" method="post" action="{{ url_for('admin.import_file') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+      <h3>Import a CSV</h3>
+      <label>File from the Chrome extension or the script <input type="file" name="file" accept=".csv,text/csv" required></label>
+      <button>Import</button>
+    </form>
+    <div class="card">
+      <h3>Download a CSV</h3>
+      <p>Everyone in the directory, including contact details.</p>
+      <a class="button" href="{{ url_for('admin.export_file') }}">Download CSV</a>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Recent jobs</h2>
+  {% if history %}
+  <div class="scroll"><table>
+    <thead><tr><th>Started</th><th>Job</th><th>By</th><th>Saved</th><th>Result</th></tr></thead>
+    <tbody>{% for h in history %}<tr><td>{{ when(h.started_at) }}</td><td>{{ modes[h.mode] }}</td><td>{{ h.started_by }}</td><td>{{ h.saved if h.mode != 'login' }}</td><td>{{ h.message }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="empty">No jobs have run yet.</p>{% endif %}
+</section>
+{% endblock %}

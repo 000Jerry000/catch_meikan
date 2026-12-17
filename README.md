@@ -3,6 +3,42 @@
 Exports freelancer profiles from freelance-meikan.com to `freelancers.csv`.
 Self-introductions and work history are not collected.
 
+The web app (`webapp/`) puts those profiles behind a login, with filters for approved users and
+user management and data gathering for the administrator.
+
+## Web app
+
+Set up once:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && playwright install chromium
+python manage.py create-admin              # asks for name, email and password
+python manage.py import freelancers.csv    # optional: load profiles gathered earlier
+```
+
+Start it with `python manage.py serve`, then open http://127.0.0.1:8000. Ctrl+C stops it.
+
+| Page | Who | What |
+|---|---|---|
+| `/` | approved users | search, filter, sort and save people |
+| `/admin/users` | administrator | approve, decline, suspend, restore and delete accounts |
+| `/admin/data` | administrator | Meikan login, gathering jobs with live progress, CSV import and download |
+
+- New people sign up at `/register` and cannot log in until the administrator approves them.
+- Filters: choices inside one group widen the result, different groups narrow it. Under
+  "Contact available", a person must have everything that is ticked.
+- "Get new people" reads the whole list on Meikan, opens only people who are not in the directory yet,
+  and hides those who have left. "Update everyone" opens every profile again.
+- "Log in to Meikan" opens a Chrome window on the computer that runs the server, so that computer needs a screen.
+- A forgotten password, also the administrator's: `python manage.py set-password EMAIL`.
+- Everything is stored in `data/` (not in git). Back up that folder, and keep it private.
+- `python manage.py serve --host 0.0.0.0` lets other computers on your network connect. Never expose
+  that to the internet directly: put it behind an HTTPS reverse proxy such as Caddy and add `--https`.
+- Tests: `python -m unittest discover tests`
+
+## Gathering without the web app
+
 There are two ways to run it. They follow the same rules and write the same CSV columns, but each
 keeps its own progress, so use one of them for a full run.
 

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% macro choice(group, c) %}
+<label class="choice{% if not c.count %} none{% endif %}">
+  <input type="checkbox" name="{{ group }}" value="{{ c.key }}"{% if c.key in filters.chosen[group] %} checked{% endif %}>
+  <span>{{ c.label }}</span><output data-count="{{ group }}|{{ c.key }}">{{ '{:,}'.format(c.count) }}</output>
+</label>
+{% endmacro %}
+{% block content %}
+<form class="directory" id="filters" method="get" action="{{ url_for('directory.index') }}">
+  <aside aria-label="Filters">
+    <details class="panel" id="panel" open>
+      <summary>Filters</summary>
+      <label class="choice saved-only">
+        <input type="checkbox" name="saved" value="1"{% if filters.saved %} checked{% endif %}>
+        <span>Only people I saved</span><output id="saved-total">{{ saved_total }}</output>
+      </label>
+      {% for group, title in groups.items() %}
+      <details class="group"{% if filters.chosen[group] or loop.first %} open{% endif %}>
+        <summary>{{ title }}</summary>
+        <div class="choices" role="group" aria-label="{{ title }}">
+          {% for c in choices[group] %}
+          {% if c['items'] %}
+          <div class="branch">{{ choice(group, c) }}<div class="leaves">{% for leaf in c['items'] %}{{ choice(group, leaf) }}{% endfor %}</div></div>
+          {% else %}{{ choice(group, c) }}{% endif %}
+          {% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+      <button class="primary no-js">Apply filters</button>
+    </details>
+  </aside>
+  <div class="found">
+    <div class="tools">
+      <input type="search" name="q" value="{{ filters.q }}" placeholder="Name, skill, email, company site…" aria-label="Search people" maxlength="200" autocomplete="off">
+      <label>Sort by
+        <select name="sort">{% for key, (label, _) in sorts.items() %}<option value="{{ key }}"{% if key == filters.sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      </label>
+    </div>
+    <div id="results" aria-live="polite">
+      <div class="summary">
+        <h1>{% if filters %}{{ '{:,}'.format(found) }} of {{ '{:,}'.format(everyone) }} people{% else %}{{ '{:,}'.format(everyone) }} people{% endif %}</h1>
+        {% if filters %}
+        <ul class="chips" aria-label="Active filters">
+          {% for chip in filters.chips() %}<li><a href="{{ chip.remove }}" title="Remove this filter">{{ chip.text }} <span aria-hidden="true">×</span></a></li>{% endfor %}
+          <li><a class="clear" href="{{ url_for('directory.index') }}">Clear all</a></li>
+        </ul>
+        {% endif %}
+      </div>
+      {% if not everyone %}
+      <p class="empty">There are no people here yet.{% if user.is_admin %} <a href="{{ url_for('admin.data') }}">Import or gather profiles</a>{% endif %}</p>
+      {% elif not found %}
+      <p class="empty">Nobody matches all of these filters. Remove one above, or <a href="{{ url_for('directory.index') }}">clear them all</a>.</p>
+      {% endif %}
+      <ol class="people" start="{{ first }}">
+        {% for p in people %}
+        <li class="person">
+          <div class="photo" aria-hidden="true">{{ p.name[:1] }}{% if p.avatar_url.startswith('https://') %}<img src="{{ p.avatar_url }}" alt="" loading="lazy" width="64" height="64" referrerpolicy="no-referrer">{% endif %}</div>
+          <div class="who">
+            <h2><a href="{{ p.profile_url }}" target="_blank" rel="noopener noreferrer" title="Open on Meikan">{{ p.name }}</a></h2>
+            {% for field, jobs in p.jobs %}<p class="field">{{ field }}</p>{% if jobs %}<p>{{ jobs|join('、') }}</p>{% endif %}{% endfor %}
+            {% if p.area %}<p class="area">{{ p.area }}</p>{% endif %}
+          </div>
+          <dl class="work">
+            {% if p.services %}<div><dt>Services</dt><dd>{% for s in p.services %}<span>{{ s }}</span>{% endfor %}</dd></div>{% endif %}
+            {% if p.fields %}<div><dt>Industries</dt><dd>{% for head, items in p.fields %}<span>{{ head }}{% if items %}（{{ items|join('、') }}）{% endif %}</span>{% endfor %}</dd></div>{% endif %}
+          </dl>
+          {% if p.contacts %}
+          <dl class="contacts">
+            {% for c in p.contacts %}
+            <div><dt>{{ c.label }}</dt><dd>{% if c.href %}<a href="{{ c.href }}"{% if c.href.startswith('http') %} target="_blank" rel="noopener noreferrer"{% endif %} title="{{ c.text }}">{{ c.text }}</a>{% else %}<span title="{{ c.text }}">{{ c.text }}</span>{% endif %}</dd></div>
+            {% endfor %}
+          </dl>
+          {% else %}<p class="contacts quiet-text">No contact details published</p>{% endif %}
+          <button class="star" form="save-{{ p.id }}" aria-pressed="{{ 'true' if p.saved else 'false' }}" aria-label="Save {{ p.name }}" title="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
+        </li>
+        {% endfor %}
+      </ol>
+      {% if pages > 1 %}
+      <nav class="pages" aria-label="Pages">
+        {% if page > 1 %}<a href="{{ filters.url(page - 1) }}" rel="prev">Previous</a>{% else %}<span></span>{% endif %}
+        <span>Page {{ page }} of {{ pages }}</span>
+        {% if page < pages %}<a href="{{ filters.url(page + 1) }}" rel="next">Next</a>{% else %}<span></span>{% endif %}
+      </nav>
+      {% endif %}
+    </div>
+  </div>
+</form>
+<div id="save-forms" hidden>
+{% for p in people %}<form id="save-{{ p.id }}" method="post" action="{{ url_for('directory.toggle_saved', profile_id=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf_token() }}"></form>{% endfor %}
+</div>
+{% endblock %}
