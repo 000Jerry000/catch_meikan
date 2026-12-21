@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Meikan Exporter",
+  "version": "1.0.0",
+  "description": "Exports freelancer profiles from freelance-meikan.com to a CSV file.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "scripting", "alarms", "sidePanel"],
+  "host_permissions": ["https://freelance-meikan.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Open Meikan Exporter" },
+  "side_panel": { "default_path": "panel.html" }
+}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ error.name }}{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ {403: 'You do not have access to this', 404: 'This page does not exist', 413: 'This file is too large'}.get(error.code, 'That did not work') }}</h1>
+  {% if error.code in (400, 403) and error.description %}<p>{{ error.description if user and user.is_admin or error.code == 400 else 'Only the administrator can open this page.' }}</p>{% endif %}
+  <p><a href="{{ url_for('directory.index') }}">Go to the directory</a></p>
+</section>
+{% endblock %}

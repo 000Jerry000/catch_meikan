@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Meikan Exporter</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<h1>Meikan Exporter</h1>
+<p id="phase" role="status">Log in to freelance-meikan.com in this Chrome, then press Start.</p>
+<progress id="progress" value="0" max="1" hidden></progress>
+<p id="count"></p>
+
+<div class="buttons">
+  <button id="start" class="primary">Start</button>
+  <button id="pause" hidden>Pause</button>
+  <button id="download" disabled>Download CSV</button>
+</div>
+<label class="check"><input type="checkbox" id="refresh"> Read the 目的で探す lists again</label>
+
+<details>
+  <summary>Quick test</summary>
+  <label for="ids">Profile numbers or links</label>
+  <textarea id="ids" rows="2">176</textarea>
+  <div class="buttons">
+    <button id="test">Run test</button>
+    <button id="downloadTest" disabled>Download test CSV</button>
+  </div>
+</details>
+
+<details id="logBox" open>
+  <summary>Log</summary>
+  <pre id="log"></pre>
+</details>
+
+<details>
+  <summary>Delete saved data</summary>
+  <p>Removes all saved profiles, lists and the log from this extension. Download the CSV first.</p>
+  <button id="clear">Delete saved data</button>
+</details>
+<script type="module" src="panel.js"></script>
+</body>
+</html>
